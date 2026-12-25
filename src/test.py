@@ -18,8 +18,8 @@ GPIO.setup(RST_PIN, GPIO.OUT)
 # Setup SPI0 CE0 (GPIO 8)
 spi = spidev.SpiDev()
 spi.open(0, 0)
-spi.max_speed_hz = 2_000_000  # 20 MHz per datasheet twc >= 50 ns
-spi.mode = 3
+spi.max_speed_hz = 2_000_000  # 2 MHz for clean breadboard/jumper edges (step up later)
+spi.mode = 0                  # If blank, try 3
 
 def cmd(c):
     GPIO.output(DC_PIN, GPIO.LOW)
@@ -44,17 +44,40 @@ def reset():
 
 def init_gc9307():
     reset()
-    cmd(0x01)          # Software Reset
+    cmd(0xFE)
+    cmd(0xEF)
+
+    cmd(0x36); data(0x48)        # MADCTL: MX + BGR order (change 0x48 <-> 0x40 if R/B swapped)
+    cmd(0x3A); data(0x05)        # 16-bit RGB565 (some GC9307 variants accept 0x05 or 0x55)
+
+    cmd(0x86); data(0x98)
+    cmd(0x89); data(0x03)
+    cmd(0x8B); data(0x80)
+    cmd(0x8D); data(0x33)
+    cmd(0x8E); data(0x0F)
+
+    cmd(0xE8); data([0x12, 0x00])
+    cmd(0xC3); data(0x1D)
+    cmd(0xC4); data(0x1D)
+    cmd(0xC9); data(0x0F)
+
+    cmd(0xFF); data(0x62)
+    cmd(0x99); data(0x3E)
+    cmd(0x9D); data(0x4B)
+    cmd(0x98); data(0x3E)
+    cmd(0x9C); data(0x4B)
+
+    cmd(0xF0); data([0x49, 0x0B, 0x09, 0x08, 0x06, 0x2E])
+    cmd(0xF2); data([0x49, 0x0B, 0x09, 0x08, 0x06, 0x2E])
+    cmd(0xF1); data([0x45, 0x92, 0x93, 0x2B, 0x31, 0x6F])
+    cmd(0xF3); data([0x45, 0x92, 0x93, 0x2B, 0x31, 0x6F])
+
+    cmd(0x35); data(0x00)        # TE on
+    cmd(0x21)                    # Display Inversion ON (standard for IPS; try 0x20 if inverted)
+    cmd(0x11)                    # Sleep Out
     time.sleep(0.12)
-    cmd(0x11)          # Sleep Out
-    time.sleep(0.12)
-    cmd(0x3A)          # COLMOD: 16-bit RGB565
-    data(0x55)
-    cmd(0x36)          # MADCTL: MX + BGR order (change 0x48 <-> 0x40 if R/B swapped)
-    data(0x48)
-    cmd(0x21)          # Display Inversion ON (standard for IPS panels)
-    cmd(0x29)          # Display ON
-    time.sleep(0.02)
+    cmd(0x29)                    # Display ON
+    time.sleep(0.05)
 
 def set_window(x0, y0, x1, y1):
     cmd(0x2A)          # Column Address Set
@@ -93,7 +116,7 @@ def draw_pipboy_grid():
     data(buf)
 
 try:
-    print("Initializing GC9307...")
+    print("Initializing GC9307 (full vendor init)...")
     init_gc9307()
 
     colors = [
