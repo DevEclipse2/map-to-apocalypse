@@ -18,7 +18,7 @@ GPIO.setup(RST_PIN, GPIO.OUT)
 # Setup SPI0 CE0 (GPIO 8)
 spi = spidev.SpiDev()
 spi.open(0, 0)
-spi.max_speed_hz = 20_000_000  # 20 MHz per datasheet twc >= 50 ns
+spi.max_speed_hz = 2_000_000  # 20 MHz per datasheet twc >= 50 ns
 spi.mode = 0
 
 def cmd(c):
