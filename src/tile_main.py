@@ -3,9 +3,9 @@ from tile_builder import build_tile_buckets, summarize_buckets, write_tiles_to_d
 
 def main():
     base_dir = Path(__file__).resolve().parent
-    pbf_file = base_dir / "ignorethis" / "hong-kong-261224.osm.pbf"
-    locales_db = base_dir / "ignorethis" / "hong_kong_locales.db"
-    map_db = base_dir / "ignorethis" / "hong_kong_locales.db"
+    pbf_file = base_dir / "ignorethis" / "asia-261224.osm.pbf"
+    locales_db = base_dir / "ignorethis" / "asia_locales.db"
+    map_db = base_dir / "ignorethis" / "asia_locales.db"
     db_arg = str(locales_db) if locales_db.exists() else None
     tiles = build_tile_buckets(str(pbf_file), db_arg)
     summarize_buckets(tiles)

@@ -29,9 +29,9 @@ def audit_subcategories(db_path: str, out_path: str = "subcategories_audit.txt")
 def main():
 
     base_dir = Path(__file__).resolve().parent
-    pbf_file = base_dir / "ignorethis" / "hong-kong-261224.osm.pbf"
-    db_file = base_dir / "ignorethis" / "hong_kong_locales.db"
-    subcat_audit = base_dir / "ignorethis" / "subcategories_audit.txt"
+    pbf_file = base_dir / "ignorethis" / "asia-261224.osm.pbf"
+    db_file = base_dir / "ignorethis" / "asia_locales.db"
+    subcat_audit = base_dir / "ignorethis" / "asia_subcategories_audit.txt"
     
     print(f"Scanning {pbf_file}...")
     keys, unique_count = get_all_keys(str(pbf_file))
