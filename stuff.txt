@@ -1,0 +1,40 @@
+
+this file covers how the data is stored
+
+locales : SQL database sorted by
+
+category
+size
+importance (tunable arbitrary thing)
+with id
+
+stores:
+name
+location
+bounding box/polygon
+category
+tags (if any)
+
+
+
+map polygons : lods
+
+top map covers 100x100km and contains cities & country bboxes
+blocky map covers 10x10km and contains districts bounding polys
+structure map is stored as 1x1km tile, contains building polygons, with a tie to the sql database, 16 bit ints
+dense map is stored as .5x.5km tile, contains shops/ small location polygons, with a tie to the sql database, 16 bit ints
+
+
+fast travel (transport infrastructure)
+
+contains
+timetable (just a file penned by hand because of edge cases etc)
+direction, stops, and connects to the main sql via ids 
+
+categories
+
+mass transit : train, tram, ships
+
+bus/minibus
+
+private : taxis etc
