@@ -57,7 +57,7 @@ TAG_TO_BUCKET = {
     "leisure=park": "park", "leisure=nature_reserve": "park", "natural=beach": "park",
 
     # Transit (strict key=value so power=station / fire_station never collide)
-    "railway=station": "mtr", "public_transport=station": "mtr",
+    "railway=station": "mtr",
     "building=train_station": "mtr", "railway=light_rail": "mtr",
     "railway=subway_entrance": "mtr_exit",
     "amenity=ferry_terminal": "ferry", "man_made=pier": "ferry", "amenity=cruise_terminal": "ferry",
@@ -144,7 +144,17 @@ def classify_tags(tags) -> tuple[int, str, int, str | None]:
             continue
 
         val = re.split(r"[;,]", v)[0].strip().lower()
-        bucket = TAG_TO_BUCKET.get(f"{k}={val}")
+        
+        if k == "public_transport" and val == "station":
+            if tags.get("railway") or tags.get("subway") == "yes" or tags.get("train") == "yes":
+                bucket = "mtr"
+            elif tags.get("bus") == "yes" or tags.get("amenity") == "bus_station":
+                bucket = "bus_hub"
+            else:
+                continue
+        else:
+            bucket = TAG_TO_BUCKET.get(f"{k}={val}")
+
         if not bucket:
             continue
 
