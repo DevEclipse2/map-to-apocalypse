@@ -19,7 +19,7 @@ GPIO.setup(RST_PIN, GPIO.OUT)
 spi = spidev.SpiDev()
 spi.open(0, 0)
 spi.max_speed_hz = 2_000_000  # 2 MHz for clean breadboard/jumper edges (step up later)
-spi.mode = 0                  # If blank, try 3
+spi.mode = 3                  # If blank, try 3
 
 def cmd(c):
     GPIO.output(DC_PIN, GPIO.LOW)
@@ -48,7 +48,7 @@ def init_gc9307():
     cmd(0xEF)
 
     cmd(0x36); data(0x48)        # MADCTL: MX + BGR order (change 0x48 <-> 0x40 if R/B swapped)
-    cmd(0x55); data(0x05)        # 16-bit RGB565 (some GC9307 variants accept 0x05 or 0x55)
+    cmd(0x3A); data(0x05)        # 16-bit RGB565 (some GC9307 variants accept 0x05 or 0x55)
 
     cmd(0x86); data(0x98)
     cmd(0x89); data(0x03)
