@@ -9,6 +9,8 @@ class KeyScanner(osmium.SimpleHandler):
 
     def _record_tags(self, obj):
         for tag in obj.tags:
+            if "zh-" in tag.k or ":zh" in tag.k or tag.k == "zh":
+                continue
             self.key_counts[tag.k] += 1
 
     def node(self, n):
@@ -21,8 +23,8 @@ class KeyScanner(osmium.SimpleHandler):
         self._record_tags(r)
 
 
-def get_all_keys(pbf_path: str) -> Counter:
-    """Streams an .osm.pbf file and returns a Counter of {key: occurrence_count}."""
+def get_all_keys(pbf_path: str) -> tuple[Counter, int]:
+    """Streams an .osm.pbf file, ignores zh/zh- keys, and returns (key_counts, unique_count)."""
     scanner = KeyScanner()
     scanner.apply_file(pbf_path)
-    return scanner.key_counts
+    return scanner.key_counts, len(scanner.key_counts)

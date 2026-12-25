@@ -38,3 +38,63 @@ mass transit : train, tram, ships
 bus/minibus
 
 private : taxis etc
+
+
+
+
+big locations sql
+
+
+metadata table for most stuff (separate from user dat)
+CREATE TABLE locales (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT, --global table in order to avoid collision of categories
+    osm_type    INTEGER NOT NULL,     -- 0 = node, 1 = way, 2 = relation
+    osm_id      INTEGER NOT NULL,
+
+    name        TEXT NOT NULL,        -- name:en (fallback to cleaned name)
+    alt_name    TEXT,                 -- alt_name:en or ref (e.g., "Exit A1")
+
+    category    INTEGER NOT NULL,     -- Bitmask (e.g., 1=Transit, 2=POI, 4=Flavor)
+    subcategory TEXT NOT NULL,        -- e.g., 'hospital', 'subway_entrance', 'airport'
+    importance  INTEGER DEFAULT 0,    -- 0-255 tunable score (drives LOD visibility)
+    size_m2     INTEGER DEFAULT 0,    -- Approx bbox area in sq meters (0 for points)
+
+    -- Raw WGS84 for GPS math (stored as deg * 1e7 integers)
+    lat_e7      INTEGER NOT NULL,
+    lon_e7      INTEGER NOT NULL,
+
+    -- Projected EPSG:3857 meters (integers) for rendering & tile math
+    x           INTEGER NOT NULL,
+    y           INTEGER NOT NULL,
+    min_x       INTEGER NOT NULL,
+    max_x       INTEGER NOT NULL,
+    min_y       INTEGER NOT NULL,
+    max_y       INTEGER NOT NULL,
+
+    -- Extra tags that don't deserve dedicated columns (e.g., {"levels": 42, "hazmat": "1"})
+    extra_tags  TEXT
+);
+
+-- Spatial index for instant viewport queries at ANY zoom level (100km down to 0.5km)
+CREATE VIRTUAL TABLE locales_rtree USING rtree(
+    id,               -- Matches locales.id
+    min_x, max_x,
+    min_y, max_y
+);
+
+-- Fast filtering by category + importance (e.g., "top 20 transit stops")
+CREATE INDEX idx_locales_cat_imp ON locales(category, importance DESC);
+
+
+
+query struct 
+
+SELECT l.id, l.name, l.category, l.x, l.y, l.importance
+FROM locales l
+JOIN locales_rtree r ON l.id = r.id
+WHERE r.max_x >= ? AND r.min_x <= ?
+  AND r.max_y >= ? AND r.min_y <= ?
+  AND (l.category & ?) != 0
+  AND l.importance >= ?
+ORDER BY l.importance DESC
+LIMIT 100;
