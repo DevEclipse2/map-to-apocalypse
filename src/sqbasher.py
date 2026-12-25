@@ -20,7 +20,7 @@ R_EARTH = 6378137.0
 CJK_RE = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+")
 
 # Keys that qualify an object as a "place/landmark" even if not a POI/Transit
-PLACE_KEYS = {"place", "natural", "aeroway", "building"}
+PLACE_KEYS = {"place", "natural", "aeroway", "boundary"}
 
 
 def latlon_to_3857(lat: float, lon: float) -> tuple[int, int]:
@@ -32,6 +32,135 @@ def latlon_to_3857(lat: float, lon: float) -> tuple[int, int]:
 
 # Keys that describe metadata, NOT what the place actually is
 METADATA_KEYS = {"operator", "operator:en", "network", "network:en", "ref", "route_ref", "layer", "ele", "building:levels"}
+# Keys or key-prefixes to completely ignore when classifying
+
+IGNORE_KEY_PREFIXES = (
+    "voltage",
+    "ref",
+    "junction:ref",
+    "plant:output",
+    "generator:output",
+    "power:cable",
+    "power:line",
+    #"power:tower", these are ok
+    "shelter",
+)
+
+# Values that should never become a subcategory
+JUNK_VALUES = {
+    "yes", "no", "true", "false", "0", "1", "none", "unknown",
+    "left", "right", "both", "up", "down", "separate", "private",
+    "stop_position", "platform", "platforms", "side", "main", "minor",
+}
+
+SUBCAT_BUCKETS = {
+    # Medical
+    "hospital": "medical", "clinic": "medical", "pharmacy": "medical", "doctors": "medical",
+    # Food / Supply
+    "restaurant": "food", "cafe": "food", "fast_food": "food", "supermarket": "supply", "convenience": "supply",
+    # Transit
+    "station": "mtr", "train_station": "mtr", "subway_entrance": "mtr_exit",
+    "ferry_terminal": "ferry", "bus_station": "bus_hub",
+    # Fallout Flavor
+    "bunker": "bunker", "pillbox": "bunker", "ruins": "ruins", "fort": "military",
+    "barracks": "military", "nuclear": "hazard", "radiation": "hazard",
+}
+
+
+# 1. Your fixed Pip-Boy icon buckets: bucket_name -> (category_bitmask, importance)
+BUCKET_CONFIG = {
+    # Places / Geography
+    "airport":     (CAT_PLACE,   220),
+    "district":    (CAT_PLACE,   200),
+    "town":        (CAT_PLACE,   185),
+    "peak":        (CAT_PLACE,   110),
+    "park":        (CAT_PLACE,    70),
+    # Fast Travel / Transit
+    "mtr":         (CAT_TRANSIT, 160),
+    "mtr_exit":    (CAT_TRANSIT, 100),
+    "ferry":       (CAT_TRANSIT, 150),
+    "bus_hub":     (CAT_TRANSIT, 130),
+    "tram":        (CAT_TRANSIT,  95),
+    # POIs / Supplies
+    "medical":     (CAT_POI,     135),
+    "civic":       (CAT_POI,     125),
+    "mall":        (CAT_POI,     120),
+    "supply":      (CAT_POI,      65),
+    "food":        (CAT_POI,      55),
+    "landmark":    (CAT_POI,     100),
+    "restroom":    (CAT_POI,      25),
+    # Fallout Flavor
+    "bunker":      (CAT_FLAVOR,  140),
+    "military":    (CAT_FLAVOR,  130),
+    "hazard":      (CAT_FLAVOR,  145),
+    "ruins":       (CAT_FLAVOR,  115),
+    "comms":       (CAT_FLAVOR,   95),
+}
+
+# 2. Map raw OSM tags ("key=value" or just "value") -> bucket_name
+TAG_TO_BUCKET = {
+    # Places
+    "aeroway=aerodrome": "airport",
+    "city": "district", "suburb": "district", "district": "district", "island": "district",
+    "boundary=administrative": "district",
+    "town": "town", "village": "town", "quarter": "town",
+    "natural=peak": "peak",
+    "park": "park", "nature_reserve": "park", "beach": "park",
+
+    # Transit
+    "station": "mtr", "train_station": "mtr", "light_rail": "mtr",
+    "subway_entrance": "mtr_exit",
+    "ferry_terminal": "ferry", "ferry": "ferry", "cruise_terminal": "ferry",
+    "bus_station": "bus_hub",
+    "tram_stop": "tram",
+
+    # POIs
+    "hospital": "medical", "clinic": "medical", "pharmacy": "medical", "doctors": "medical",
+    "police": "civic", "fire_station": "civic", "university": "civic", "library": "civic",
+    "mall": "mall", "department_store": "mall", "marketplace": "mall",
+    "supermarket": "supply", "convenience": "supply", "hardware": "supply", "fuel": "supply",
+    "restaurant": "food", "cafe": "food", "fast_food": "food", "bar": "food", "pub": "food", "bakery": "food",
+    "museum": "landmark", "attraction": "landmark", "viewpoint": "landmark",
+    "monument": "landmark", "place_of_worship": "landmark", "theme_park": "landmark",
+    "toilets": "restroom",
+
+    # Fallout Flavor
+    "military=bunker": "bunker", "bunker_type=pillbox": "bunker",
+    "bunker_type=tunnel": "bunker", "bunker_type=observation_post": "bunker",
+    "military=barracks": "military", "military=base": "military",
+    "military=checkpoint": "military", "military=range": "military", "fort": "military",
+    "hazard=nuclear": "hazard", "hazard=explosives": "hazard",
+    "hazard=contamination": "hazard", "monitoring=radiation": "hazard",
+    "ruins": "ruins", "wreck": "ruins", "abandoned": "ruins",
+    "telecom=exchange": "comms", "telecom=data_center": "comms", "radar=coast": "comms",
+}
+
+# Matches highway/bus/bridge ref codes like CA07, H127, NF316, 2A, 3989A, W, E
+REF_CODE_RE = re.compile(r"^[A-Z]{0,3}\d+[A-Z]?$|^[NESW]$")
+
+
+def is_ignored_key(k: str) -> bool:
+    if k in METADATA_KEYS or k.endswith(":ref") or k.endswith(":lanes"):
+        return True
+    return k.startswith(IGNORE_KEY_PREFIXES)
+
+
+def sanitize_subcat(k: str, v: str) -> str | None:
+    """Cleans a tag value into a single valid subcategory, or returns None if junk."""
+    if "|" in v:  # Reject lane strings like "yes|no" or "no|yes|no"
+        return None
+
+    # Take only the first item from semicolon/comma lists (e.g. "pharmacy;doctors" -> "pharmacy")
+    first = re.split(r"[;,]", v)[0].strip()
+    cleaned = clean_en(first)
+    if not cleaned:
+        return None
+
+    low = cleaned.lower()
+    if low in JUNK_VALUES or REF_CODE_RE.match(cleaned):
+        return None
+
+    return low
 
 def clean_en(text: str | None) -> str | None:
     """Strips CJK characters and leftover separators/whitespace."""
@@ -48,67 +177,83 @@ def extract_name(tags) -> tuple[str | None, str | None]:
     alt = tags.get("alt_name:en") or clean_en(tags.get("alt_name")) or tags.get("ref")
     return name, alt
 
+NAME_SUFFIXES = {
+    "mtr": "Station",
+    "mtr_exit": "Exit",
+    "ferry": "Ferry Terminal",
+    "bus_hub": "Bus Terminus",
+    "peak": "Peak",
+}
+
 
 def classify_tags(tags) -> tuple[int, str, int]:
-    """Returns (category_bitmask, best_subcategory, importance)."""
+    """Maps raw OSM tags into a fixed Pip-Boy bucket. Returns (bitmask, bucket, importance)."""
     mask = 0
-    best_subcat = "unknown"
+    best_bucket = None
     best_imp = 0
-
-    def update(imp: int, k: str, v: str):
-        nonlocal best_imp, best_subcat
-        # Turn generic "=yes" into the key name (e.g. building=yes -> "building")
-        label = k if v in ("yes", "true", "1") else v
-        label = clean_en(label) or k
-        if imp > best_imp:
-            best_imp = imp
-            best_subcat = label
 
     for t in tags:
         k, v = t.k, t.v
-        if k in METADATA_KEYS:
-            continue  # Never let operator/network/ref become the subcategory
+        if v.lower() in ("no", "false", "0"):
+            continue
 
-        if k in PLACE_KEYS:
-            mask |= CAT_PLACE
-            if k == "aeroway" and v == "aerodrome":
-                update(220, k, "airport")
-            elif k == "place" and v in ("city", "town", "suburb", "district", "island"):
-                update(200, k, v)
-            elif k == "natural" and v == "peak":
-                update(110, k, v)
-            else:
-                update(15, k, v)
+        # Take the first item if semicolon/comma separated (e.g. "pharmacy;doctors" -> "pharmacy")
+        val = re.split(r"[;,]", v)[0].strip().lower()
 
-        elif k in TRANSIT_FAST_TRAVEL:
-            mask |= CAT_TRANSIT
-            if v in ("station", "subway_entrance", "ferry_terminal"):
-                update(150, k, v)
-            else:
-                update(80, k, v)
+        bucket = TAG_TO_BUCKET.get(f"{k}={val}") or TAG_TO_BUCKET.get(val)
+        if not bucket:
+            continue
 
-        elif k in POIS_LOCALES:
-            mask |= CAT_POI
-            if v in ("hospital", "police", "fire_station", "mall", "university"):
-                update(130, k, v)
-            elif v in ("toilets", "bench", "waste_basket"):
-                update(20, k, v)
-            else:
-                update(50, k, v)
+        cat_bit, imp = BUCKET_CONFIG[bucket]
+        mask |= cat_bit
+        if imp > best_imp:
+            best_imp = imp
+            best_bucket = bucket
 
-        elif k in FALLOUT_FLAVOR:
-            mask |= CAT_FLAVOR
-            update(90, k, f"{k}:{v}" if v != "yes" else k)
+    if not best_bucket:
+        return 0, "unknown", 0
 
-    # Boost tall buildings slightly
-    if "building:levels" in tags:
-        try:
-            levels = int(float(tags["building:levels"]))
-            best_imp = min(255, best_imp + min(levels, 60))
-        except ValueError:
-            pass
+    return mask, best_bucket, best_imp
 
-    return mask, best_subcat, best_imp
+
+
+NAME_SUFFIXES = {
+    "train_station": "Station",
+    "station": "Station",
+    "subway_entrance": "Exit",
+    "ferry_terminal": "Ferry Terminal",
+    "bus_stop": "Bus Stop",
+    "bus_station": "Bus Terminus",
+    "tram_stop": "Tram Stop",
+    "peak": "Peak",
+}
+
+def way(self, w):
+        # Skip closed ways here—area() handles all closed ways & multipolygon relations
+        if not w.tags or w.is_closed():
+            return
+        coords = [(nd.lat, nd.lon) for nd in w.nodes if nd.location.valid()]
+        self._process(1, w.id, w.tags, coords)
+
+def area(self, a):
+    if not a.tags:
+        return
+    coords = [
+        (nd.lat, nd.lon)
+        for ring in a.outer_rings()
+        for nd in ring
+        if nd.location.valid()
+    ]
+    # osm_type: 1 = way, 2 = relation
+    osm_type = 1 if a.from_way() else 2
+    self._process(osm_type, a.orig_id(), a.tags, coords)
+
+
+def format_display_name(name: str, subcat: str) -> str:
+    suffix = NAME_SUFFIXES.get(subcat)
+    if suffix and not name.lower().endswith(suffix.lower()):
+        return f"{name} {suffix}"
+    return name
 
 class LocaleBuilder(osmium.SimpleHandler):
     def __init__(self, conn: sqlite3.Connection, batch_size: int = 5000):
@@ -154,7 +299,8 @@ class LocaleBuilder(osmium.SimpleHandler):
         category, subcat, importance = classify_tags(tags)
         if category == 0:
             return
-
+        
+        name = format_display_name(name, subcat)
         # Compute centroid and bounding box in EPSG:3857
         xs, ys = [], []
         for lat, lon in coords:

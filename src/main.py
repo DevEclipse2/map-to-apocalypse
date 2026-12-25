@@ -4,11 +4,35 @@ from pathlib import Path
 from sqbasher import build_locales_db
 
 
+def audit_subcategories(db_path: str, out_path: str = "subcategories_audit.txt"):
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute(
+        """
+        SELECT subcategory, COUNT(*) AS cnt, MIN(name) AS sample_name
+        FROM locales
+        GROUP BY subcategory
+        ORDER BY cnt DESC
+        """
+    ).fetchall()
+    conn.close()
+
+    print(f"Found {len(rows)} unique subcategories.\nTop 30:")
+    for subcat, cnt, sample in rows[:30]:
+        print(f"  {subcat:<25} {cnt:<8,} (e.g., {sample})")
+
+    with open(out_path, "w", encoding="utf-8") as f:
+        for subcat, cnt, sample in rows:
+            f.write(f"{subcat}\t{cnt}\t{sample}\n")
+
+    print(f"\nSaved full list to {out_path}")
+
 def main():
 
     base_dir = Path(__file__).resolve().parent
     pbf_file = base_dir / "ignorethis" / "hong-kong-261224.osm.pbf"
-
+    db_file = base_dir / "ignorethis" / "hong_kong_locales.db"
+    subcat_audit = base_dir / "ignorethis" / "subcategories_audit.txt"
+    
     print(f"Scanning {pbf_file}...")
     keys, unique_count = get_all_keys(str(pbf_file))
     print(f"Found {unique_count} unique non-zh keys.\n")
@@ -24,8 +48,6 @@ def main():
 
     print("\nSaved full list to all_osm_keys.txt")
 
-    base_dir = Path(__file__).resolve().parent
-    db_file = base_dir / "ignorethis" / "hong_kong_locales.db"
 
     build_locales_db(str(pbf_file), str(db_file))
 
@@ -37,7 +59,7 @@ def main():
     ):
         print(f"  {row[0]:<35} {row[1]:<18} cat={row[2]:<2} imp={row[3]:<3} area={row[4]:,}m²")
     conn.close()
-
+    audit_subcategories(str(db_file),str(subcat_audit))
 
 if __name__ == "__main__":
     main()
