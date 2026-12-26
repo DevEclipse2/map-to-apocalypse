@@ -241,6 +241,7 @@ LABELS_IDS: set[str] = {
 }
 
 FALLOUT_FLAVOR: set[str] = {
+    "construction", #theres a few of them 
     "military",  # Tactical restricted zones and barracks
     "military_service",  # Identifies branch of military installation
     "abandoned:military",  # Derelict forts and wartime sites

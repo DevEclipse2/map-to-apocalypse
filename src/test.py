@@ -2,9 +2,9 @@ import time
 import spidev
 import RPi.GPIO as GPIO
 
-# Pinout (BCM numbering)
-DC_PIN = 25
-RST_PIN = 24
+# Pinout (BCM numbering) — matches 4-wire SPI wiring
+DC_PIN = 25   # LCD Pin 11 (SPI_RS)
+RST_PIN = 24  # LCD Pin 15 (RESET)
 
 WIDTH = 240
 HEIGHT = 320
@@ -15,11 +15,11 @@ GPIO.setwarnings(False)
 GPIO.setup(DC_PIN, GPIO.OUT)
 GPIO.setup(RST_PIN, GPIO.OUT)
 
-# Setup SPI0 CE0 (GPIO 8)
+# Setup SPI0 CE0 (GPIO 8 -> LCD Pin 9 SPI_CS)
 spi = spidev.SpiDev()
 spi.open(0, 0)
-spi.max_speed_hz = 2_000_000  # 2 MHz for clean breadboard/jumper edges (step up later)
-spi.mode = 3                  # If blank, try 3
+spi.max_speed_hz = 2_000_000  # Safe for jumpers; spec max is 20_000_000 (twc = 50 ns)
+spi.mode = 0                  # GC9307 4-wire SPI uses Mode 0 (CPOL=0, CPHA=0)
 
 def cmd(c):
     GPIO.output(DC_PIN, GPIO.LOW)
@@ -38,17 +38,17 @@ def reset():
     GPIO.output(RST_PIN, GPIO.HIGH)
     time.sleep(0.05)
     GPIO.output(RST_PIN, GPIO.LOW)
-    time.sleep(0.05)
+    time.sleep(0.05)   # Spec min is 10 us; 50 ms is safe
     GPIO.output(RST_PIN, GPIO.HIGH)
     time.sleep(0.12)
 
 def init_gc9307():
     reset()
-    cmd(0xFE)
-    cmd(0xEF)
+    cmd(0xFE)                    # Inter Register Enable 1
+    cmd(0xEF)                    # Inter Register Enable 2
 
-    cmd(0x36); data(0x48)        # MADCTL: MX + BGR order (change 0x48 <-> 0x40 if R/B swapped)
-    cmd(0x55); data(0x05)        # 16-bit RGB565 (some GC9307 variants accept 0x05 or 0x55)
+    cmd(0x36); data(0x48)        # MADCTL: MX + BGR (try 0x40 if R/B swapped)
+    cmd(0x3A); data(0x05)        # COLMOD: 16-bit RGB565 (FIXED: was cmd(0x55))
 
     cmd(0x86); data(0x98)
     cmd(0x89); data(0x03)
@@ -116,7 +116,7 @@ def draw_pipboy_grid():
     data(buf)
 
 try:
-    print("Initializing GC9307 (full vendor init)...")
+    print("Initializing GC9307 (4-wire SPI)...")
     init_gc9307()
 
     colors = [
